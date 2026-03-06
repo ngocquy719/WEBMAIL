@@ -1,0 +1,78 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Seller {
+  id         Int       @id @default(autoincrement())
+  name       String    @unique
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  accounts   Account[]
+
+  @@map("sellers")
+}
+
+model IcloudType {
+  id         Int       @id @default(autoincrement())
+  name       String    @unique
+  keywords   String    @default("[]")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  accounts   Account[]
+
+  @@map("icloud_types")
+}
+
+model Account {
+  id            Int          @id @default(autoincrement())
+
+  dateBuy       DateTime?    @map("date_buy")
+  icloudTypeId  Int?         @map("icloud_type_id")
+  sellerId      Int?         @map("seller_id")
+  warrantyDate  DateTime?    @map("warranty_date")
+
+  checkLive     String       @default("LIVE") @map("check_live")
+  soldStatus    String       @default("AVAILABLE") @map("sold_status")
+
+  dateSell      DateTime?    @map("date_sell")
+  customer      String?
+
+  icloud        String       @unique
+  password      String
+  q1            String
+  q2            String
+  q3            String
+
+  dob           String?
+  country       String?
+  garciaEric    String?      @map("garcia_eric")
+
+  created       DateTime?    @default(now())
+  dateChange    DateTime?    @default(now()) @map("date_change")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  info1         String?
+  info2         String?
+  info3         String?
+  afterCheck    String?      @map("after_check")
+
+  seller        Seller?      @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  icloudType    IcloudType?  @relation(fields: [icloudTypeId], references: [id], onDelete: SetNull)
+
+  @@index([icloud])
+  @@index([sellerId])
+  @@index([icloudTypeId])
+  @@index([soldStatus])
+  @@index([checkLive])
+  @@index([dateBuy])
+  @@index([dateSell])
+  @@index([customer])
+  @@index([soldStatus, checkLive])
+  @@index([sellerId, icloudTypeId])
+  @@map("accounts")
+}

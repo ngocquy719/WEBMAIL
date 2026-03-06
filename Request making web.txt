@@ -1,0 +1,370 @@
+Tôi cần bạn xây dựng một web app quản lý mail (icloud / gmail / appstore accounts) với các yêu cầu chi tiết sau.
+
+Đây KHÔNG phải là Google Sheet clone.
+Tôi cần một hệ thống quản lý chuyên dụng, tối ưu cho workflow mua – bán – check – update – export hàng loạt.
+
+Hãy đọc kỹ từng phần và xây dựng đầy đủ.
+
+I. CÔNG NGHỆ YÊU CẦU
+
+Frontend: Next.js hoặc React (responsive 100%)
+
+Backend: Node.js (Express hoặc NestJS)
+
+Database: PostgreSQL (hoặc MySQL)
+
+UI: hiện đại, gọn, dễ thao tác trên điện thoại
+
+Không được làm kiểu bảng thô như Google Sheet
+
+Tối ưu thao tác nhanh, ít click nhất có thể
+
+II. CẤU TRÚC DATABASE
+1. Bảng Accounts
+
+Các cột:
+
+id (auto increment, primary key)
+
+date_buy (nullable)
+
+icloud_type (string, filterable)
+
+seller (string, filterable)
+
+warranty_date (nullable)
+
+check_live (enum: LIVE / DIE)
+
+sold_status (enum: AVAILABLE / SOLD / REMOVE / CHECK)
+
+date_sell (nullable)
+
+customer (nullable)
+
+Thông tin chính (bắt buộc):
+
+icloud (email) – REQUIRED
+
+password – REQUIRED
+
+q1 – REQUIRED
+
+q2 – REQUIRED
+
+q3 – REQUIRED
+
+dob – optional
+
+Thông tin phụ:
+
+country
+
+created_at
+
+updated_at
+
+info1
+
+info2
+
+III. ICLOUD TYPE SYSTEM (QUAN TRỌNG)
+
+icloud_type là dạng tag linh hoạt.
+
+Ví dụ:
+
+GMAIL NEW - APPSTORE
+
+GMAIL 8MO - APPSTORE 5GB
+
+SUPER OLD ICLOUD 5G APPSTORE
+
+ICLOUD 2016 - ICLOUD ONLY
+
+Trong icloud_type có 3 keyword quan trọng:
+
+OLD / FRESH
+
+5G (hoặc dung lượng khác)
+
+APPSTORE (có hay không)
+
+Cho phép:
+
+thêm loại mới
+
+chỉnh sửa loại
+
+filter theo loại
+
+filter theo keyword (vd chỉ xem loại có 5G)
+
+IV. SELLER SYSTEM
+
+Seller cũng là tag động:
+
+Ví dụ:
+Nader
+Omar
+Joseph
+Tokyo
+Fawzy
+Ss_TS
+
+có thể thêm bớt seller
+
+filter theo seller
+
+thống kê theo seller
+
+V. TRANG CHÍNH – ACCOUNT TABLE
+
+Yêu cầu:
+
+Search nhanh theo:
+
+email
+
+customer
+
+seller
+
+Filter theo:
+
+icloud_type
+
+seller
+
+LIVE / DIE
+
+SOLD STATUS
+
+Sort theo:
+
+id
+
+date_buy
+
+date_sell
+
+Checkbox chọn nhiều dòng
+
+Chọn tất cả theo filter hiện tại
+
+UI phải:
+
+Mobile friendly
+
+Table co giãn
+
+Ẩn bớt cột phụ trên điện thoại
+
+Có chế độ compact view
+
+VI. EXPORT SYSTEM (PHẦN QUAN TRỌNG NHẤT)
+
+Khi bấm EXPORT:
+
+Hiển thị modal gồm:
+
+1. Điều kiện xuất
+
+Range ID (from → to)
+
+Hoặc số lượng (ví dụ xuất 20 mail đầu tiên)
+
+Chọn icloud_type
+
+Chọn seller
+
+Chọn LIVE / DIE / ALL
+
+Chọn sold_status (AVAILABLE / CHECK / ALL)
+
+2. Sau khi export sẽ làm gì?
+
+Không thay đổi gì
+
+Mark SOLD
+
+Mark CHECK
+
+Mark REMOVE
+
+3. Nếu mark SOLD:
+
+Cho phép:
+
+Nhập customer
+
+Date sell:
+
+Today
+
+Custom date
+
+4. Format export:
+
+CSV
+
+TXT
+
+Copy to clipboard
+
+Custom template format
+
+Ví dụ template:
+
+{icloud}|{password}|{q1}|{q2}|{q3}|{dob}
+
+VII. UPDATE SYSTEM (CỰC QUAN TRỌNG)
+
+Có nút UPDATE.
+
+Khi bấm sẽ chọn loại update:
+
+A. Update Live/Die Mode
+
+Import file hoặc paste textbox:
+
+Format:
+
+email,password,status
+
+Status sẽ do tôi định nghĩa sau.
+
+Logic:
+
+Nếu email match → update password và trạng thái
+
+Nếu status là LIVE → các email còn lại trong batch có thể auto DIE (có toggle lựa chọn)
+
+Nếu không tồn tại → báo lỗi
+
+B. Update Full Data Mode
+
+Import file full format giống export.
+
+Logic:
+
+Match theo email
+
+Cột nào có trong file → update cột đó
+
+Không có trong file → giữ nguyên
+
+Không được ghi đè trống lên dữ liệu cũ
+
+C. Update Custom Mode
+
+Cho phép tôi:
+
+Chọn nhiều account
+
+Update hàng loạt 1 field:
+
+đổi seller
+
+đổi loại
+
+đổi warranty
+
+đổi sold status
+
+đổi live/die
+
+VIII. THỐNG KÊ DASHBOARD
+
+Trang Dashboard gồm:
+
+Tổng số mail
+
+Số LIVE
+
+Số DIE
+
+Số AVAILABLE
+
+Số SOLD
+
+Số CHECK
+
+Biểu đồ:
+
+Theo seller
+
+Theo icloud_type
+
+Theo trạng thái
+
+IX. MOBILE UX
+
+Yêu cầu rất quan trọng:
+
+Trên điện thoại:
+
+Có quick filter
+
+Có nút export nhanh
+
+Có swipe action (mark sold nhanh)
+
+Không hiển thị quá nhiều cột
+
+Tối ưu tốc độ
+
+X. PERFORMANCE
+
+Phải xử lý được 50k – 100k accounts
+
+Pagination server-side
+
+Không load toàn bộ 1 lần
+
+Query phải index theo:
+
+icloud
+
+seller
+
+icloud_type
+
+sold_status
+
+check_live
+
+XI. KHÔNG LÀM NHƯ GOOGLE SHEET
+
+Không drag cell
+
+Không edit kiểu Excel
+
+Phải là hệ thống quản lý chuyên dụng
+
+UX tối ưu cho bán hàng nhanh
+
+XII. MỤC TIÊU
+
+Đây là hệ thống phục vụ workflow:
+
+Nhập hàng → Check → Update → Export → Mark sold → Thống kê
+
+Tối ưu tốc độ thao tác.
+
+Hãy:
+
+Thiết kế database schema chi tiết
+
+Thiết kế API endpoints
+
+Thiết kế UI structure
+
+Mô tả logic export & update bằng pseudo code
+
+Tối ưu UX cho mobile
+
+Viết luôn skeleton project structure
+
+Không giải thích dài dòng.
+Xây dựng như một sản phẩm thực tế.
