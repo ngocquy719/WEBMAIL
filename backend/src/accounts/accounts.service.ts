@@ -363,7 +363,7 @@ export class AccountsService {
   }
 
   async batchUpdate(batchDto: BatchUpdateDto) {
-    const { mode, liveDieUpdates, fullDataUpdates, customUpdate } = batchDto;
+    const { mode, liveDieUpdates, fullDataUpdates, customUpdate, emailListUpdate } = batchDto;
     const results: any = { updated: 0, notFound: 0, errors: [] };
 
     try {
@@ -479,6 +479,44 @@ export class AccountsService {
           data: updateData,
         });
         results.updated = result.count;
+      } else if (mode === UpdateMode.EMAIL_LIST && emailListUpdate) {
+        const { emails, password, q1, q2, q3, dob, country, seller, icloudType, warrantyDate, checkLive, soldStatus, customer, dateBuy, dateSell, info1, info2, info3 } = emailListUpdate;
+        const updateData: any = {};
+
+        if (password !== undefined) updateData.password = password;
+        if (q1 !== undefined) updateData.q1 = q1;
+        if (q2 !== undefined) updateData.q2 = q2;
+        if (q3 !== undefined) updateData.q3 = q3;
+        if (dob !== undefined) updateData.dob = dob;
+        if (country !== undefined) updateData.country = country;
+        if (seller) {
+          let s = await this.prisma.seller.findUnique({ where: { name: seller } });
+          if (!s) s = await this.prisma.seller.create({ data: { name: seller } });
+          updateData.sellerId = s.id;
+        }
+        if (icloudType) {
+          let t = await this.prisma.icloudType.findUnique({ where: { name: icloudType } });
+          if (!t) t = await this.prisma.icloudType.create({ data: { name: icloudType } });
+          updateData.icloudTypeId = t.id;
+        }
+        if (warrantyDate) { const d = tryParseDate(warrantyDate); if (d) updateData.warrantyDate = d; }
+        if (checkLive) updateData.checkLive = checkLive;
+        if (soldStatus) updateData.soldStatus = soldStatus;
+        if (customer !== undefined) updateData.customer = customer;
+        if (dateBuy) { const d = tryParseDate(dateBuy); if (d) updateData.dateBuy = d; }
+        if (dateSell) { const d = tryParseDate(dateSell); if (d) updateData.dateSell = d; }
+        if (info1 !== undefined) updateData.info1 = info1;
+        if (info2 !== undefined) updateData.info2 = info2;
+        if (info3 !== undefined) updateData.info3 = info3;
+
+        // Clean emails and update by matching icloud field
+        const cleanEmails = emails.map(e => e.trim().toLowerCase()).filter(e => e);
+        const result = await this.prisma.account.updateMany({
+          where: { icloud: { in: cleanEmails } },
+          data: updateData,
+        });
+        results.updated = result.count;
+        results.notFound = cleanEmails.length - result.count;
       }
     } catch (error: any) {
       throw new BadRequestException(`Batch update failed: ${error.message}`);

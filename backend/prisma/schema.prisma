@@ -21,11 +21,21 @@ model IcloudType {
   id         Int       @id @default(autoincrement())
   name       String    @unique
   keywords   String    @default("[]")
+  color      String    @default("#6b7280")
   createdAt  DateTime  @default(now()) @map("created_at")
   updatedAt  DateTime  @updatedAt @map("updated_at")
   accounts   Account[]
 
   @@map("icloud_types")
+}
+
+model Customer {
+  id         Int       @id @default(autoincrement())
+  name       String    @unique
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  @@map("customers")
 }
 
 model Account {

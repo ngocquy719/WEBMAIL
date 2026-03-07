@@ -16,7 +16,7 @@ export type SoldStatus = 'AVAILABLE' | 'SOLD' | 'REMOVE' | 'CHECK'
 export interface Account {
   id: number
   dateBuy?: string
-  icloudType?: { id: number; name: string }
+  icloudType?: { id: number; name: string; color?: string }
   seller?: { id: number; name: string }
   warrantyDate?: string
   checkLive: CheckLive
@@ -66,7 +66,7 @@ export interface ExportParams {
 }
 
 export interface BatchUpdateParams {
-  mode: 'live_die' | 'full_data' | 'custom'
+  mode: 'live_die' | 'full_data' | 'custom' | 'email_list'
   liveDieUpdates?: Array<{ email: string; password?: string; status: CheckLive }>
   fullDataUpdates?: Array<any>
   customUpdate?: {
@@ -76,6 +76,26 @@ export interface BatchUpdateParams {
     warrantyDate?: string
     checkLive?: CheckLive
     soldStatus?: SoldStatus
+  }
+  emailListUpdate?: {
+    emails: string[]
+    password?: string
+    q1?: string
+    q2?: string
+    q3?: string
+    dob?: string
+    country?: string
+    seller?: string
+    icloudType?: string
+    warrantyDate?: string
+    checkLive?: CheckLive
+    soldStatus?: SoldStatus
+    customer?: string
+    dateBuy?: string
+    dateSell?: string
+    info1?: string
+    info2?: string
+    info3?: string
   }
 }
 
@@ -102,10 +122,18 @@ export const sellersApi = {
 export const icloudTypesApi = {
   getAll: () => api.get('/icloud-types'),
   search: (keyword: string) => api.get(`/icloud-types/search?keyword=${keyword}`),
-  create: (name: string, keywords: string[]) => api.post('/icloud-types', { name, keywords }),
-  update: (id: number, name: string, keywords: string[]) =>
-    api.put(`/icloud-types/${id}`, { name, keywords }),
+  create: (name: string, keywords: string[], color?: string) =>
+    api.post('/icloud-types', { name, keywords, color }),
+  update: (id: number, name: string, keywords: string[], color?: string) =>
+    api.put(`/icloud-types/${id}`, { name, keywords, color }),
   delete: (id: number) => api.delete(`/icloud-types/${id}`),
+}
+
+export const customersApi = {
+  getAll: () => api.get('/customers'),
+  create: (name: string) => api.post('/customers', { name }),
+  update: (id: number, name: string) => api.put(`/customers/${id}`, { name }),
+  delete: (id: number) => api.delete(`/customers/${id}`),
 }
 
 export const statsApi = {

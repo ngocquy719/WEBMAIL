@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useCallback, useEffect, useMemo } from 'react'
-import { X, Upload, FileText, Clipboard, AlertTriangle, CheckCircle, Trash2, Edit3 } from 'lucide-react'
+import { X, Upload, FileText, Clipboard, AlertTriangle, CheckCircle, Trash2, Edit3, HelpCircle, Mail } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { accountsApi, sellersApi, icloudTypesApi, type BatchUpdateParams, type CheckLive, type SoldStatus } from '@/lib/api'
@@ -12,7 +12,7 @@ interface UpdateModalProps {
   selectedIds: number[]
 }
 
-type UpdateMode = 'live_die' | 'full_data' | 'custom'
+type UpdateMode = 'live_die' | 'full_data' | 'custom' | 'email_list'
 type DetectedMode = UpdateMode | 'unknown'
 
 interface ParsedRecord {
@@ -68,6 +68,19 @@ function normalizeColumnName(col: string): string {
   return aliases[c] || c
 }
 
+// Check if a value looks like a date (DOB) vs a security question answer
+function looksLikeDate(val: string): boolean {
+  if (!val || val.length < 6) return false
+  const s = val.trim()
+  if (/^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}$/.test(s)) return true
+  if (/^\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2}$/.test(s)) return true
+  if (/^\d{8}$/.test(s)) return true
+  if (/^[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{2,4}$/i.test(s)) return true
+  if (/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}$/i.test(s)) return true
+  if (/^\d{1,2}[\/\-]\d{4}$/.test(s)) return true
+  return false
+}
+
 // Known header keywords
 const KNOWN_HEADERS = /^(id|email|icloud|mail|e-mail|password|q1|q2|q3|dob|day.?of.?birth|birth.?day|birthday|status|check_?live|sold_?status|country|seller|type|icloud_?type|customer|date_?buy|date_?sell|warranty_?date|info1|info2|info3|garcia_?eric|after_?check|created|date_?change|ngay.?tao|ngay.?sinh)$/i
 
@@ -114,8 +127,19 @@ function parseInputText(text: string): ParseResult {
     // No header — detect by content pattern
     const sampleLine = trimTrailing([...splitLines[0]])
 
+    // Check if it's email-list format: each line is just one email
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const allSingleEmails = splitLines.every(parts => {
+      const trimmed = trimTrailing([...parts])
+      return trimmed.length === 1 && emailRegex.test(trimmed[0])
+    })
+    if (allSingleEmails) {
+      detectedMode = 'email_list'
+      columns = ['email']
+    }
+
     // Check if it's live/die format: email, STATUS [, password]
-    if (sampleLine.length >= 2 && sampleLine.length <= 3) {
+    if (detectedMode === 'unknown' && sampleLine.length >= 2 && sampleLine.length <= 3) {
       const possibleStatus = sampleLine[1].toUpperCase()
       if (['LIVE', 'DIE', 'UNLOCK'].includes(possibleStatus)) {
         detectedMode = 'live_die'
@@ -129,6 +153,35 @@ function parseInputText(text: string): ParseResult {
       // Guess columns based on count — full order matching typical Sheets export
       const guessColumns = ['email', 'password', 'q1', 'q2', 'q3', 'dob', 'country', 'seller', 'icloudtype', 'checklive', 'soldstatus', 'customer', 'datebuy', 'datesell', 'warrantydate', 'info1', 'info2', 'info3', 'garciaeric', 'aftercheck', 'created', 'datechange']
       columns = guessColumns.slice(0, sampleLine.length)
+
+      // Smart DOB detection: Q1/Q2/Q3 never look like dates, DOB always does
+      if (sampleLine.length >= 6) {
+        const sampleRows = dataLines.slice(0, Math.min(5, dataLines.length))
+        const dateScores: number[] = []
+        for (let col = 2; col < Math.min(sampleLine.length, 7); col++) {
+          let dateCount = 0
+          for (const row of sampleRows) {
+            if (row[col] && looksLikeDate(row[col])) dateCount++
+          }
+          dateScores.push(dateCount)
+        }
+        const maxScore = Math.max(...dateScores)
+        if (maxScore > 0) {
+          const dateColIdx = dateScores.indexOf(maxScore) + 2
+          const currentDobIdx = columns.indexOf('dob')
+          if (currentDobIdx !== -1 && dateColIdx !== currentDobIdx) {
+            const newCols = [...columns]
+            newCols.splice(currentDobIdx, 1)
+            newCols.splice(dateColIdx > currentDobIdx ? dateColIdx - 1 : dateColIdx, 0, 'dob')
+            let qNum = 1
+            for (let i = 2; i < newCols.length; i++) {
+              if (['dob', 'country'].includes(newCols[i]) || newCols[i].startsWith('col')) continue
+              if (['q1', 'q2', 'q3'].includes(newCols[i])) { newCols[i] = `q${qNum}`; qNum++ }
+            }
+            columns = newCols
+          }
+        }
+      }
     }
 
     // 2 columns that aren't status → probably email + password
@@ -233,6 +286,13 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
     enabled: isOpen,
   })
 
+  // Email list mode: email text for pasting
+  const [emailListText, setEmailListText] = useState('')
+  const [emailListEmails, setEmailListEmails] = useState<string[]>([])
+
+  // Format guide toggle
+  const [showFormatGuide, setShowFormatGuide] = useState(false)
+
   // Loading
   const [isLoading, setIsLoading] = useState(false)
 
@@ -262,6 +322,9 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
     setCustomInfo1('')
     setCustomInfo2('')
     setCustomInfo3('')
+    setEmailListText('')
+    setEmailListEmails([])
+    setShowFormatGuide(false)
     setIsLoading(false)
   }, [])
 
@@ -330,7 +393,14 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
     }
 
     setParseResult(result)
-    if (result.detectedMode !== 'unknown') {
+    if (result.detectedMode === 'email_list') {
+      // Extract emails for email_list mode
+      const emails = result.records.map(r => r.email).filter(e => e)
+      setEmailListEmails(emails)
+      setEmailListText(emails.join('\n'))
+      setMode('email_list')
+      setAutoDetected('email_list')
+    } else if (result.detectedMode !== 'unknown') {
       setMode(result.detectedMode)
       setAutoDetected(result.detectedMode)
     } else {
@@ -360,15 +430,17 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
 
   // Submit update
   const handleSubmit = useCallback(async () => {
-    if (!parseResult || parseResult.records.length === 0) {
-      toast.error('No data to update')
-      return
+    if (mode !== 'email_list' && mode !== 'custom') {
+      if (!parseResult || parseResult.records.length === 0) {
+        toast.error('No data to update')
+        return
+      }
     }
 
     setIsLoading(true)
     try {
       if (mode === 'live_die') {
-        const liveDieUpdates = parseResult.records.map(r => ({
+        const liveDieUpdates = parseResult!.records.map(r => ({
           email: r.email || '',
           status: (r.checklive || r.status || 'LIVE').toUpperCase() as CheckLive,
           password: r.password || undefined,
@@ -387,7 +459,7 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
         const result = await accountsApi.batchUpdate(params)
         toast.success(`Updated ${result.data.updated} accounts (${result.data.notFound} not found)`)
       } else if (mode === 'full_data') {
-        const fullDataUpdates = parseResult.records.map(r => {
+        const fullDataUpdates = parseResult!.records.map(r => {
           const update: any = { email: r.email || '' }
           if (r.password) update.password = r.password
           if (r.q1) update.q1 = r.q1
@@ -467,6 +539,47 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
 
         const result = await accountsApi.batchUpdate(params)
         toast.success(`Updated ${result.data.updated} accounts`)
+      } else if (mode === 'email_list') {
+        if (emailListEmails.length === 0) {
+          toast.error('No emails in the list')
+          return
+        }
+
+        const emailListUpdate: any = { emails: emailListEmails }
+        if (customPassword) emailListUpdate.password = customPassword
+        if (customQ1) emailListUpdate.q1 = customQ1
+        if (customQ2) emailListUpdate.q2 = customQ2
+        if (customQ3) emailListUpdate.q3 = customQ3
+        if (customDob) emailListUpdate.dob = customDob
+        if (customCountry) emailListUpdate.country = customCountry
+        if (customCheckLive) emailListUpdate.checkLive = customCheckLive
+        if (customSoldStatus) emailListUpdate.soldStatus = customSoldStatus
+        if (customSeller) emailListUpdate.seller = customSeller
+        if (customType) emailListUpdate.icloudType = customType
+        if (customCustomer) emailListUpdate.customer = customCustomer
+        if (customWarrantyDate) emailListUpdate.warrantyDate = customWarrantyDate
+        if (customDateBuy) emailListUpdate.dateBuy = customDateBuy
+        if (customDateSell) emailListUpdate.dateSell = customDateSell
+        if (customInfo1) emailListUpdate.info1 = customInfo1
+        if (customInfo2) emailListUpdate.info2 = customInfo2
+        if (customInfo3) emailListUpdate.info3 = customInfo3
+
+        const hasAnyField = customPassword || customQ1 || customQ2 || customQ3 ||
+          customDob || customCountry || customCheckLive || customSoldStatus || customSeller || customType ||
+          customCustomer || customWarrantyDate || customDateBuy || customDateSell ||
+          customInfo1 || customInfo2 || customInfo3
+        if (!hasAnyField) {
+          toast.error('Choose at least one field to update')
+          return
+        }
+
+        const params: BatchUpdateParams = {
+          mode: 'email_list',
+          emailListUpdate,
+        }
+
+        const result = await accountsApi.batchUpdate(params)
+        toast.success(`Updated ${result.data.updated} accounts (${result.data.notFound} not found)`)
       }
 
       queryClient.invalidateQueries({ queryKey: ['accounts'] })
@@ -480,7 +593,7 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
     } finally {
       setIsLoading(false)
     }
-  }, [parseResult, mode, selectedIds, customPassword, customQ1, customQ2, customQ3, customDob, customCountry, customCheckLive, customSoldStatus, customSeller, customType, customCustomer, customWarrantyDate, customDateBuy, customDateSell, customInfo1, customInfo2, customInfo3, queryClient, handleClose])
+  }, [parseResult, mode, selectedIds, emailListEmails, customPassword, customQ1, customQ2, customQ3, customDob, customCountry, customCheckLive, customSoldStatus, customSeller, customType, customCustomer, customWarrantyDate, customDateBuy, customDateSell, customInfo1, customInfo2, customInfo3, queryClient, handleClose])
 
   if (!isOpen) return null
 
@@ -488,12 +601,14 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
     live_die: 'Live / Die',
     full_data: 'Full Data',
     custom: 'Custom (Selected)',
+    email_list: 'Email List',
   }
 
   const modeDescriptions: Record<UpdateMode, string> = {
     live_die: 'Update check live status (LIVE/DIE/UNLOCK) by email. Optionally update password.',
     full_data: 'Update multiple fields (password, Q1-Q3, DOB, etc.) by email.',
     custom: 'Apply the same changes to all selected accounts.',
+    email_list: 'Paste email list, then choose what to update for all matched accounts.',
   }
 
   return (
@@ -520,13 +635,13 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
           {step === 'input' && (
             <div className="space-y-4">
               {/* Quick actions */}
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={handlePasteFromClipboard}
                   className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-blue-700 rounded-lg hover:bg-blue-100 transition text-sm font-medium"
                 >
                   <Clipboard className="w-4 h-4" />
-                  Paste from Clipboard
+                  Paste
                 </button>
                 <label className="flex items-center gap-2 px-4 py-2 bg-gray-50 text-gray-700 rounded-lg hover:bg-gray-100 transition text-sm font-medium cursor-pointer">
                   <FileText className="w-4 h-4" />
@@ -538,15 +653,69 @@ export function UpdateModal({ isOpen, onClose, selectedIds }: UpdateModalProps) 
                     className="hidden"
                   />
                 </label>
-                {/* Custom mode shortcut */}
                 <button
-                  onClick={() => { setMode('custom'); setStep('configure'); setParseResult({ records: [], detectedMode: 'custom', separator: ',', columns: [], errors: [] }) }}
-                  className="flex items-center gap-2 px-4 py-2 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100 transition text-sm font-medium ml-auto"
-                  title="Bulk update selected accounts without pasting data"
+                  onClick={() => setShowFormatGuide(!showFormatGuide)}
+                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg transition text-sm font-medium ${
+                    showFormatGuide ? 'bg-amber-100 text-amber-800' : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                  }`}
+                  title="Show accepted file/paste formats"
                 >
-                  Bulk Edit Selected ({selectedIds.length})
+                  <HelpCircle className="w-4 h-4" />
+                  Format
                 </button>
+                {/* Shortcuts */}
+                <div className="flex gap-2 ml-auto">
+                  <button
+                    onClick={() => { setMode('email_list'); setStep('configure'); setParseResult({ records: [], detectedMode: 'email_list', separator: ',', columns: ['email'], errors: [] }) }}
+                    className="flex items-center gap-2 px-3 py-2 bg-teal-50 text-teal-700 rounded-lg hover:bg-teal-100 transition text-sm font-medium"
+                    title="Paste a list of emails and choose what to update"
+                  >
+                    <Mail className="w-4 h-4" />
+                    Email List
+                  </button>
+                  <button
+                    onClick={() => { setMode('custom'); setStep('configure'); setParseResult({ records: [], detectedMode: 'custom', separator: ',', columns: [], errors: [] }) }}
+                    className="flex items-center gap-2 px-3 py-2 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100 transition text-sm font-medium"
+                    title="Bulk update selected accounts without pasting data"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                    Edit Selected ({selectedIds.length})
+                  </button>
+                </div>
               </div>
+
+              {/* Format guide */}
+              {showFormatGuide && (
+                <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-sm space-y-3">
+                  <h4 className="font-semibold text-amber-900 flex items-center gap-2">
+                    <HelpCircle className="w-4 h-4" />
+                    Accepted Formats
+                  </h4>
+                  <div className="grid gap-3 text-amber-800">
+                    <div>
+                      <div className="font-medium text-amber-900 mb-1">Live/Die (2-3 columns)</div>
+                      <code className="block bg-white/60 rounded px-2 py-1.5 text-xs font-mono whitespace-pre leading-relaxed">user@icloud.com,LIVE{'\n'}user2@icloud.com,DIE{'\n'}user3@icloud.com,UNLOCK,newpass123</code>
+                    </div>
+                    <div>
+                      <div className="font-medium text-amber-900 mb-1">Full Data (with headers)</div>
+                      <code className="block bg-white/60 rounded px-2 py-1.5 text-xs font-mono whitespace-pre leading-relaxed">email,password,q1,q2,q3,dob,seller,type{'\n'}user@icloud.com,pass123,A1,A2,A3,1990-01-01,Nader,iCloud</code>
+                    </div>
+                    <div>
+                      <div className="font-medium text-amber-900 mb-1">Full Data (no headers, auto-detect)</div>
+                      <code className="block bg-white/60 rounded px-2 py-1.5 text-xs font-mono whitespace-pre leading-relaxed">user@icloud.com,pass123,A1,A2,A3,1990-01-01</code>
+                    </div>
+                    <div>
+                      <div className="font-medium text-amber-900 mb-1">Email List Only (one per line)</div>
+                      <code className="block bg-white/60 rounded px-2 py-1.5 text-xs font-mono whitespace-pre leading-relaxed">user1@icloud.com{'\n'}user2@icloud.com{'\n'}user3@icloud.com</code>
+                    </div>
+                    <div className="text-xs text-amber-700 border-t border-amber-200 pt-2">
+                      <strong>Separators:</strong> comma, tab, pipe (|), semicolon (;), four dashes (----){'\n'}
+                      <strong>Files:</strong> .csv, .txt, .tsv &mdash; same formats as paste{'\n'}
+                      <strong>Google Sheets:</strong> Select rows &rarr; Ctrl+C &rarr; paste here (tab-separated)
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {fileName && (
                 <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2">
@@ -645,8 +814,8 @@ user@icloud.com,pass123,A1,A2,A3,1990-01-01,Nader,iCloud,LIVE`}
                     </span>
                   )}
                 </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['live_die', 'full_data', 'custom'] as UpdateMode[]).map((m) => (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(['live_die', 'full_data', 'custom', 'email_list'] as UpdateMode[]).map((m) => (
                     <button
                       key={m}
                       onClick={() => setMode(m)}
@@ -729,17 +898,47 @@ user@icloud.com,pass123,A1,A2,A3,1990-01-01,Nader,iCloud,LIVE`}
                 </div>
               )}
 
-              {mode === 'custom' && (
+              {mode === 'email_list' && (
                 <div className="space-y-4">
-                  <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
-                    <div className="flex items-center gap-2">
-                      <Edit3 className="w-4 h-4 text-purple-600" />
-                      <p className="text-sm text-purple-800">
-                        <span className="font-semibold">{selectedIds.length}</span> account(s) selected.
-                        Only filled fields will be updated — leave blank to skip.
+                  {/* Email list input */}
+                  <div className="bg-teal-50 border border-teal-200 rounded-lg p-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Mail className="w-4 h-4 text-teal-600" />
+                      <p className="text-sm text-teal-800 font-semibold">
+                        Paste emails (one per line) — then choose fields to update below
                       </p>
                     </div>
+                    <textarea
+                      value={emailListText}
+                      onChange={(e) => {
+                        setEmailListText(e.target.value)
+                        const emails = e.target.value.trim().split('\n').map(l => l.trim()).filter(l => l && l.includes('@'))
+                        setEmailListEmails(emails)
+                      }}
+                      className="w-full px-3 py-2 border border-teal-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono text-sm resize-none"
+                      rows={5}
+                      placeholder={`user1@icloud.com\nuser2@icloud.com\nuser3@icloud.com`}
+                    />
+                    <div className="text-xs text-teal-700 mt-1 font-medium">
+                      {emailListEmails.length} email(s) detected
+                    </div>
                   </div>
+                </div>
+              )}
+
+              {(mode === 'custom' || mode === 'email_list') && (
+                <div className="space-y-4">
+                  {mode === 'custom' && (
+                    <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
+                      <div className="flex items-center gap-2">
+                        <Edit3 className="w-4 h-4 text-purple-600" />
+                        <p className="text-sm text-purple-800">
+                          <span className="font-semibold">{selectedIds.length}</span> account(s) selected.
+                          Only filled fields will be updated — leave blank to skip.
+                        </p>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Status */}
                   <div>
@@ -959,7 +1158,7 @@ user@icloud.com,pass123,A1,A2,A3,1990-01-01,Nader,iCloud,LIVE`}
               )}
 
               {/* Preview table */}
-              {parseResult && parseResult.records.length > 0 && mode !== 'custom' && (
+              {parseResult && parseResult.records.length > 0 && mode !== 'custom' && mode !== 'email_list' && (
                 <div>
                   <h4 className="text-sm font-semibold text-gray-700 mb-2">
                     Preview (first {Math.min(5, parseResult.records.length)} of {parseResult.records.length})
@@ -1043,7 +1242,7 @@ user@icloud.com,pass123,A1,A2,A3,1990-01-01,Nader,iCloud,LIVE`}
                   ) : (
                     <>
                       <Upload className="w-4 h-4" />
-                      Update {mode === 'custom' ? `${selectedIds.length} Accounts` : `${parseResult?.records.length || 0} Records`}
+                      Update {mode === 'custom' ? `${selectedIds.length} Accounts` : mode === 'email_list' ? `${emailListEmails.length} Emails` : `${parseResult?.records.length || 0} Records`}
                     </>
                   )}
                 </button>

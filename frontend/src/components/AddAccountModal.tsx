@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo } from 'react'
 import { X, Plus, Clipboard, FileText, CheckCircle, Trash2, AlertTriangle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountsApi, sellersApi, icloudTypesApi } from '@/lib/api'
+import { accountsApi, sellersApi, icloudTypesApi, customersApi } from '@/lib/api'
 
 interface AddAccountModalProps {
   isOpen: boolean
@@ -39,6 +39,24 @@ function detectSeparator(line: string): string {
   return ','
 }
 
+// Check if a value looks like a date (DOB) vs a security question answer
+function looksLikeDate(val: string): boolean {
+  if (!val || val.length < 6) return false
+  const s = val.trim()
+  // DD/MM/YYYY, MM/DD/YYYY, DD-MM-YYYY, DD.MM.YYYY
+  if (/^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}$/.test(s)) return true
+  // YYYY-MM-DD, YYYY/MM/DD
+  if (/^\d{4}[\/\-\.]\d{1,2}[\/\-\.]\d{1,2}$/.test(s)) return true
+  // YYYYMMDD
+  if (/^\d{8}$/.test(s)) return true
+  // Month name: Jan 1 1990, January 1, 1990, 1 Jan 1990
+  if (/^[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{2,4}$/i.test(s)) return true
+  if (/^\d{1,2}\s+[A-Za-z]{3,9}\s+\d{2,4}$/i.test(s)) return true
+  // Month/Year only: MM/YYYY
+  if (/^\d{1,2}[\/\-]\d{4}$/.test(s)) return true
+  return false
+}
+
 function parseInput(text: string): ParseResult {
   const lines = text.trim().split('\n').filter(l => l.trim())
   if (lines.length === 0) {
@@ -71,9 +89,55 @@ function parseInput(text: string): ParseResult {
     const colCount = firstParts.length
     const defaultCols = ['email', 'password', 'q1', 'q2', 'q3', 'dob', 'country']
     columns = defaultCols.slice(0, Math.min(colCount, defaultCols.length))
-    // If there are extra columns, add generic names
     for (let i = columns.length; i < colCount; i++) {
       columns.push(`col${i + 1}`)
+    }
+
+    // Smart DOB detection: scan data to find which column is actually DOB
+    // Q1/Q2/Q3 are security question answers, they never look like dates
+    // DOB always looks like a date. If DOB is misplaced, fix it.
+    if (colCount >= 6 && dataLines.length > 0) {
+      // Sample up to 5 data lines to detect date columns
+      const sampleLines = dataLines.slice(0, Math.min(5, dataLines.length))
+      // Check columns 2-5 (positions after email+password)
+      const dateScores: number[] = []
+      for (let col = 2; col < Math.min(colCount, 7); col++) {
+        let dateCount = 0
+        for (const line of sampleLines) {
+          if (line[col] && looksLikeDate(line[col])) dateCount++
+        }
+        dateScores.push(dateCount)
+      }
+
+      // Find which position has the most date-like values
+      const maxScore = Math.max(...dateScores)
+      if (maxScore > 0) {
+        const dateColOffset = dateScores.indexOf(maxScore) // relative to position 2
+        const dateColIdx = dateColOffset + 2 // absolute index
+
+        // Current DOB position in default order
+        const currentDobIdx = columns.indexOf('dob')
+
+        // If the date-like column is NOT where we put 'dob', rearrange
+        if (currentDobIdx !== -1 && dateColIdx !== currentDobIdx) {
+          // Rearrange: put 'dob' at the date position, shift q1/q2/q3 around
+          const newCols = [...columns]
+          // Remove dob from current position
+          newCols.splice(currentDobIdx, 1)
+          // Insert dob at the detected position
+          newCols.splice(dateColIdx > currentDobIdx ? dateColIdx - 1 : dateColIdx, 0, 'dob')
+          // Re-label: positions 2 onwards that aren't 'dob' should be q1,q2,q3
+          let qNum = 1
+          for (let i = 2; i < newCols.length; i++) {
+            if (newCols[i] === 'dob') continue
+            if (newCols[i] === 'country') continue
+            if (newCols[i].startsWith('col')) continue
+            newCols[i] = `q${qNum}`
+            qNum++
+          }
+          columns = newCols
+        }
+      }
     }
   }
 
@@ -129,6 +193,11 @@ export function AddAccountModal({ isOpen, onClose, onSuccess }: AddAccountModalP
   const [bulkType, setBulkType] = useState('')
   const [bulkCheckLive, setBulkCheckLive] = useState('')
   const [bulkSoldStatus, setBulkSoldStatus] = useState('')
+  const [bulkDateBuy, setBulkDateBuy] = useState(new Date().toISOString().split('T')[0])
+  const [bulkWarrantyDate, setBulkWarrantyDate] = useState('')
+  const [bulkCustomer, setBulkCustomer] = useState('')
+  const [bulkCountry, setBulkCountry] = useState('')
+  const [bulkInfo1, setBulkInfo1] = useState('')
 
   const { data: sellers = [] } = useQuery({
     queryKey: ['sellers'],
@@ -148,6 +217,15 @@ export function AddAccountModal({ isOpen, onClose, onSuccess }: AddAccountModalP
     enabled: isOpen,
   })
 
+  const { data: customers = [] } = useQuery({
+    queryKey: ['customers'],
+    queryFn: async () => {
+      const res = await customersApi.getAll()
+      return res.data
+    },
+    enabled: isOpen,
+  })
+
   const resetAll = useCallback(() => {
     setRawText('')
     setFileName(null)
@@ -158,6 +236,11 @@ export function AddAccountModal({ isOpen, onClose, onSuccess }: AddAccountModalP
     setBulkType('')
     setBulkCheckLive('')
     setBulkSoldStatus('')
+    setBulkDateBuy(new Date().toISOString().split('T')[0])
+    setBulkWarrantyDate('')
+    setBulkCustomer('')
+    setBulkCountry('')
+    setBulkInfo1('')
   }, [])
 
   const handleClose = useCallback(() => {
@@ -263,6 +346,11 @@ export function AddAccountModal({ isOpen, onClose, onSuccess }: AddAccountModalP
         if (bulkType) item.type = bulkType
         if (bulkCheckLive) item.checkLive = bulkCheckLive
         if (bulkSoldStatus) item.soldStatus = bulkSoldStatus
+        if (bulkDateBuy) item.dateBuy = bulkDateBuy
+        if (bulkWarrantyDate) item.warrantyDate = bulkWarrantyDate
+        if (bulkCustomer && !item.customer) item.customer = bulkCustomer
+        if (bulkCountry && !item.country) item.country = bulkCountry
+        if (bulkInfo1 && !item.info1) item.info1 = bulkInfo1
 
         return item
       })
@@ -283,7 +371,7 @@ export function AddAccountModal({ isOpen, onClose, onSuccess }: AddAccountModalP
     } finally {
       setIsLoading(false)
     }
-  }, [parseResult, bulkSeller, bulkType, bulkCheckLive, bulkSoldStatus, queryClient, onSuccess, handleClose])
+  }, [parseResult, bulkSeller, bulkType, bulkCheckLive, bulkSoldStatus, bulkDateBuy, bulkWarrantyDate, bulkCustomer, bulkCountry, bulkInfo1, queryClient, onSuccess, handleClose])
 
   if (!isOpen) return null
 
@@ -427,7 +515,7 @@ Column order (no header): email, password, q1, q2, q3, dob, country`}
                 <h4 className="text-sm font-semibold text-gray-700 mb-3">
                   Apply to all imported accounts (optional)
                 </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">Seller</label>
                     <select
@@ -455,6 +543,24 @@ Column order (no header): email, password, q1, q2, q3, dob, country`}
                     </select>
                   </div>
                   <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Date Buy</label>
+                    <input
+                      type="date"
+                      value={bulkDateBuy}
+                      onChange={(e) => setBulkDateBuy(e.target.value)}
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Warranty Date</label>
+                    <input
+                      type="date"
+                      value={bulkWarrantyDate}
+                      onChange={(e) => setBulkWarrantyDate(e.target.value)}
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">Check Live</label>
                     <select
                       value={bulkCheckLive}
@@ -480,6 +586,40 @@ Column order (no header): email, password, q1, q2, q3, dob, country`}
                       <option value="CHECK">CHECK</option>
                       <option value="REMOVE">REMOVE</option>
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Customer</label>
+                    <input
+                      type="text"
+                      list="customer-add-list"
+                      value={bulkCustomer}
+                      onChange={(e) => setBulkCustomer(e.target.value)}
+                      placeholder="Customer name"
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    />
+                    <datalist id="customer-add-list">
+                      {customers.map((c: any) => <option key={c.id} value={c.name} />)}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Country</label>
+                    <input
+                      type="text"
+                      value={bulkCountry}
+                      onChange={(e) => setBulkCountry(e.target.value)}
+                      placeholder="e.g. US, VN"
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Info1</label>
+                    <input
+                      type="text"
+                      value={bulkInfo1}
+                      onChange={(e) => setBulkInfo1(e.target.value)}
+                      placeholder="Extra info"
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                    />
                   </div>
                 </div>
               </div>

@@ -16,13 +16,22 @@ export class IcloudTypesController {
   }
 
   @Post()
-  create(@Body('name') name: string, @Body('keywords') keywords: string[]) {
-    return this.icloudTypesService.create(name, keywords);
+  create(
+    @Body('name') name: string,
+    @Body('keywords') keywords: string[],
+    @Body('color') color?: string,
+  ) {
+    return this.icloudTypesService.create(name, keywords, color);
   }
 
   @Put(':id')
-  update(@Param('id', ParseIntPipe) id: number, @Body('name') name: string, @Body('keywords') keywords: string[]) {
-    return this.icloudTypesService.update(id, name, keywords);
+  update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body('name') name: string,
+    @Body('keywords') keywords: string[],
+    @Body('color') color?: string,
+  ) {
+    return this.icloudTypesService.update(id, name, keywords, color);
   }
 
   @Delete(':id')

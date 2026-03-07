@@ -6,6 +6,7 @@ export enum UpdateMode {
   LIVE_DIE = 'live_die',
   FULL_DATA = 'full_data',
   CUSTOM = 'custom',
+  EMAIL_LIST = 'email_list',
 }
 
 export class LiveDieUpdateDto {
@@ -182,6 +183,80 @@ export class CustomUpdateDto {
   info3?: string;
 }
 
+export class EmailListUpdateDto {
+  @IsArray()
+  @IsString({ each: true })
+  emails: string[];
+
+  @IsOptional()
+  @IsString()
+  password?: string;
+
+  @IsOptional()
+  @IsString()
+  q1?: string;
+
+  @IsOptional()
+  @IsString()
+  q2?: string;
+
+  @IsOptional()
+  @IsString()
+  q3?: string;
+
+  @IsOptional()
+  @IsString()
+  dob?: string;
+
+  @IsOptional()
+  @IsString()
+  country?: string;
+
+  @IsOptional()
+  @IsString()
+  seller?: string;
+
+  @IsOptional()
+  @IsString()
+  icloudType?: string;
+
+  @IsOptional()
+  @IsString()
+  warrantyDate?: string;
+
+  @IsOptional()
+  @IsEnum(CheckLive)
+  checkLive?: CheckLive;
+
+  @IsOptional()
+  @IsEnum(SoldStatus)
+  soldStatus?: SoldStatus;
+
+  @IsOptional()
+  @IsString()
+  customer?: string;
+
+  @IsOptional()
+  @IsString()
+  dateBuy?: string;
+
+  @IsOptional()
+  @IsString()
+  dateSell?: string;
+
+  @IsOptional()
+  @IsString()
+  info1?: string;
+
+  @IsOptional()
+  @IsString()
+  info2?: string;
+
+  @IsOptional()
+  @IsString()
+  info3?: string;
+}
+
 export class BatchUpdateDto {
   @IsEnum(UpdateMode)
   mode: UpdateMode;
@@ -202,6 +277,11 @@ export class BatchUpdateDto {
   @ValidateNested()
   @Type(() => CustomUpdateDto)
   customUpdate?: CustomUpdateDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EmailListUpdateDto)
+  emailListUpdate?: EmailListUpdateDto;
 
   @IsOptional()
   @IsBoolean()

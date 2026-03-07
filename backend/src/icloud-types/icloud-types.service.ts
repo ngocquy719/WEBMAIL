@@ -12,16 +12,25 @@ export class IcloudTypesService {
     return types.map((t) => ({ ...t, keywords: JSON.parse(t.keywords || '[]') }));
   }
 
-  async create(name: string, keywords: string[]) {
+  async create(name: string, keywords: string[], color?: string) {
     return this.prisma.icloudType.create({
-      data: { name, keywords: JSON.stringify(keywords || []) },
+      data: {
+        name,
+        keywords: JSON.stringify(keywords || []),
+        color: color || '#6b7280',
+      },
     });
   }
 
-  async update(id: number, name: string, keywords: string[]) {
+  async update(id: number, name: string, keywords: string[], color?: string) {
+    const data: any = {
+      name,
+      keywords: JSON.stringify(keywords || []),
+    };
+    if (color !== undefined) data.color = color;
     return this.prisma.icloudType.update({
       where: { id },
-      data: { name, keywords: JSON.stringify(keywords || []) },
+      data,
     });
   }
 

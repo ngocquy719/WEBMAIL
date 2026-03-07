@@ -1,10 +1,10 @@
 'use client'
 
 import { useState, useMemo } from 'react'
-import { X, Download, Loader } from 'lucide-react'
+import { X, Download, Loader, FileText } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { accountsApi, sellersApi, icloudTypesApi, type ExportParams } from '@/lib/api'
+import { accountsApi, sellersApi, icloudTypesApi, customersApi, type ExportParams } from '@/lib/api'
 
 interface ExportModalProps {
   isOpen: boolean
@@ -18,20 +18,20 @@ type ExportMode = 'full_info' | 'for_sale' | 'full_tab'
 const EXPORT_MODES: { value: ExportMode; label: string; desc: string; preview: string }[] = [
   {
     value: 'full_info',
-    label: 'Full Information',
-    desc: 'Separator: ----',
+    label: 'Full Info',
+    desc: '----',
     preview: 'email----password----Q1----Q2----Q3----DOB----Created',
   },
   {
     value: 'for_sale',
-    label: 'For Sale (with explanation)',
-    desc: 'Same as Full Info + readable labels for customer',
-    preview: 'email----pass----Q1----Q2----Q3----DOB----Created |||| (Email: ... | Password: ... | ...)',
+    label: 'For Sale',
+    desc: '---- + labels',
+    preview: 'email----pass----Q1...Q3----DOB |||| (Email: ... | Pass: ...)',
   },
   {
     value: 'full_tab',
-    label: 'Full Info (Tab separated)',
-    desc: 'Tab between fields, no separator text',
+    label: 'Tab separated',
+    desc: 'TSV',
     preview: 'email  password  q1  q2  q3  dob  created',
   },
 ]
@@ -105,23 +105,24 @@ export function ExportModal({ isOpen, onClose, selectedIds }: ExportModalProps) 
   const [exportMode, setExportMode] = useState<ExportMode>('full_info')
   const [isLoading, setIsLoading] = useState(false)
 
-  // Fetch sellers and types for dropdowns
+  // Fetch data for dropdowns
   const { data: sellersData } = useQuery({
     queryKey: ['sellers'],
-    queryFn: async () => {
-      const response = await sellersApi.getAll()
-      return response.data
-    },
+    queryFn: async () => { const r = await sellersApi.getAll(); return r.data },
     enabled: isOpen,
     staleTime: 60000,
   })
 
   const { data: icloudTypesData } = useQuery({
     queryKey: ['icloudTypes'],
-    queryFn: async () => {
-      const response = await icloudTypesApi.getAll()
-      return response.data
-    },
+    queryFn: async () => { const r = await icloudTypesApi.getAll(); return r.data },
+    enabled: isOpen,
+    staleTime: 60000,
+  })
+
+  const { data: customersData } = useQuery({
+    queryKey: ['customers'],
+    queryFn: async () => { const r = await customersApi.getAll(); return r.data },
     enabled: isOpen,
     staleTime: 60000,
   })
@@ -160,7 +161,6 @@ export function ExportModal({ isOpen, onClose, selectedIds }: ExportModalProps) 
     try {
       setIsLoading(true)
 
-      // Always request JSON so we get raw account objects to format ourselves
       const exportParams: ExportParams = {
         idFrom: idFrom ? parseInt(idFrom) : undefined,
         idTo: idTo ? parseInt(idTo) : undefined,
@@ -183,18 +183,22 @@ export function ExportModal({ isOpen, onClose, selectedIds }: ExportModalProps) 
         return
       }
 
-      // Format each account according to selected mode
+      // Format each account
       const lines = accounts.map((acc) => formatAccount(acc, exportMode))
       const content = lines.join('\n')
 
-      // Download as .txt
+      // Smart filename: customer + date + count
       const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      const timestamp = new Date().toISOString().slice(0, 10)
-      const modeSuffix = exportMode === 'for_sale' ? '-forsale' : exportMode === 'full_tab' ? '-tab' : ''
-      a.download = `accounts${modeSuffix}-${timestamp}.txt`
+
+      const today = new Date().toISOString().slice(0, 10)
+      const count = accounts.length
+      const custPart = customerName ? `${customerName.replace(/[^a-zA-Z0-9_-]/g, '_')}_` : ''
+      const modePart = exportMode === 'for_sale' ? '_forsale' : exportMode === 'full_tab' ? '_tab' : ''
+      a.download = `${custPart}${today}_${count}${modePart}.txt`
+
       document.body.appendChild(a)
       a.click()
       window.URL.revokeObjectURL(url)
@@ -202,7 +206,6 @@ export function ExportModal({ isOpen, onClose, selectedIds }: ExportModalProps) 
 
       toast.success(`Exported ${accounts.length} accounts`)
 
-      // If post-action was used, refresh the accounts table
       if (postAction !== 'none') {
         queryClient.invalidateQueries({ queryKey: ['accounts'] })
       }
@@ -235,249 +238,207 @@ export function ExportModal({ isOpen, onClose, selectedIds }: ExportModalProps) 
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-xl max-h-[90vh] overflow-y-auto">
         {/* Header */}
-        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between z-10">
-          <div className="flex items-center gap-3">
-            <Download className="w-5 h-5 text-primary-600" />
-            <h2 className="text-xl font-bold text-gray-900">Export Accounts</h2>
+        <div className="sticky top-0 bg-white border-b border-gray-100 px-5 py-3.5 flex items-center justify-between z-10">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 bg-primary-50 rounded-lg flex items-center justify-center">
+              <Download className="w-4 h-4 text-primary-600" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-gray-900">Export</h2>
+              <p className="text-[11px] text-gray-400">Download accounts as text file</p>
+            </div>
           </div>
-          <button
-            onClick={handleClose}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
-            aria-label="Close modal"
-          >
-            <X size={24} />
+          <button onClick={handleClose} className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition">
+            <X size={18} />
           </button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Filters Section */}
-          <div className="border border-gray-200 rounded-lg p-4 space-y-4">
-            <h3 className="font-semibold text-gray-900">Filters</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Type</label>
-                <select
-                  value={filterType}
-                  onChange={(e) => setFilterType(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                >
-                  <option value="">All Types</option>
-                  {icloudTypesData?.map((type: any) => (
-                    <option key={type.id} value={type.name}>{type.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Seller</label>
-                <select
-                  value={filterSeller}
-                  onChange={(e) => setFilterSeller(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                >
-                  <option value="">All Sellers</option>
-                  {sellersData?.map((seller: any) => (
-                    <option key={seller.id} value={seller.name}>{seller.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Check Live</label>
-                <select
-                  value={filterCheckLive}
-                  onChange={(e) => setFilterCheckLive(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                >
-                  <option value="">All</option>
-                  <option value="LIVE">LIVE</option>
-                  <option value="DIE">DIE</option>
-                  <option value="UNLOCK">UNLOCK</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Sold Status</label>
-                <select
-                  value={filterSoldStatus}
-                  onChange={(e) => setFilterSoldStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                >
-                  <option value="">All</option>
-                  <option value="AVAILABLE">Available</option>
-                  <option value="SOLD">Sold</option>
-                  <option value="CHECK">Check</option>
-                  <option value="REMOVE">Remove</option>
-                </select>
-              </div>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* Filters */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Filters</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+                className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white"
+              >
+                <option value="">All Types</option>
+                {icloudTypesData?.map((t: any) => <option key={t.id} value={t.name}>{t.name}</option>)}
+              </select>
+              <select
+                value={filterSeller}
+                onChange={(e) => setFilterSeller(e.target.value)}
+                className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white"
+              >
+                <option value="">All Sellers</option>
+                {sellersData?.map((s: any) => <option key={s.id} value={s.name}>{s.name}</option>)}
+              </select>
+              <select
+                value={filterCheckLive}
+                onChange={(e) => setFilterCheckLive(e.target.value)}
+                className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white"
+              >
+                <option value="">All Live</option>
+                <option value="LIVE">LIVE</option>
+                <option value="DIE">DIE</option>
+                <option value="UNLOCK">UNLOCK</option>
+              </select>
+              <select
+                value={filterSoldStatus}
+                onChange={(e) => setFilterSoldStatus(e.target.value)}
+                className="px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500 focus:border-transparent bg-white"
+              >
+                <option value="">All Sold</option>
+                <option value="AVAILABLE">Available</option>
+                <option value="SOLD">Sold</option>
+                <option value="CHECK">Check</option>
+                <option value="REMOVE">Remove</option>
+              </select>
             </div>
           </div>
 
-          {/* Preview Count */}
-          <div className={`rounded-lg p-4 ${
-            matchingCount > 0 ? 'bg-green-50 border border-green-200' : 'bg-yellow-50 border border-yellow-200'
+          {/* Match count pill */}
+          <div className={`rounded-lg px-3 py-2 text-xs font-medium ${
+            matchingCount > 0 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
           }`}>
-            <p className={`text-sm font-semibold ${matchingCount > 0 ? 'text-green-800' : 'text-yellow-800'}`}>
-              {previewLoading ? (
-                <span className="flex items-center gap-2">
-                  <Loader className="w-4 h-4 animate-spin" />
-                  Counting...
-                </span>
-              ) : (
-                <>{matchingCount.toLocaleString()} account{matchingCount !== 1 ? 's' : ''} match your filters</>
-              )}
-            </p>
+            {previewLoading ? (
+              <span className="flex items-center gap-1.5"><Loader className="w-3 h-3 animate-spin" /> Counting...</span>
+            ) : (
+              <span>{matchingCount.toLocaleString()} account{matchingCount !== 1 ? 's' : ''} match</span>
+            )}
             {!previewLoading && limit && parseInt(limit) > 0 && (
-              <p className="text-xs text-gray-600 mt-1">
-                Will export: <strong>{exportCount.toLocaleString()}</strong> account{exportCount !== 1 ? 's' : ''}
-                {parseInt(limit) > matchingCount && matchingCount > 0 && (
-                  <span className="text-yellow-700"> (only {matchingCount} available)</span>
-                )}
-              </p>
+              <span className="ml-2 text-gray-500">
+                (will export {Math.min(parseInt(limit), matchingCount).toLocaleString()})
+              </span>
             )}
           </div>
 
-          {/* Range & Limit Section */}
-          <div className="border border-gray-200 rounded-lg p-4 space-y-4">
-            <h3 className="font-semibold text-gray-900">Range & Limit</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Range & Limit */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Range</h3>
+            <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">ID From</label>
-                <input
-                  type="number"
-                  value={idFrom}
-                  onChange={(e) => setIdFrom(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                  placeholder="e.g., 1"
-                  min="0"
-                />
+                <label className="block text-[10px] text-gray-400 mb-0.5">ID From</label>
+                <input type="number" value={idFrom} onChange={(e) => setIdFrom(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500" placeholder="1" min="0" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">ID To</label>
-                <input
-                  type="number"
-                  value={idTo}
-                  onChange={(e) => setIdTo(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                  placeholder="e.g., 100"
-                  min="0"
-                />
+                <label className="block text-[10px] text-gray-400 mb-0.5">ID To</label>
+                <input type="number" value={idTo} onChange={(e) => setIdTo(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500" placeholder="100" min="0" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Limit <span className="text-gray-400">(accounts)</span>
-                </label>
-                <input
-                  type="number"
-                  value={limit}
-                  onChange={(e) => setLimit(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                  placeholder="e.g., 100"
-                  min="1"
-                />
+                <label className="block text-[10px] text-gray-400 mb-0.5">Limit</label>
+                <input type="number" value={limit} onChange={(e) => setLimit(e.target.value)}
+                  className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500" placeholder="100" min="1" />
               </div>
             </div>
           </div>
 
-          {/* Export Mode Section */}
-          <div className="border border-gray-200 rounded-lg p-4 space-y-3">
-            <h3 className="font-semibold text-gray-900">Export Format</h3>
-            <div className="space-y-3">
+          {/* Export Format - compact radio pills */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Format</h3>
+            <div className="flex gap-2">
               {EXPORT_MODES.map((mode) => (
-                <label
+                <button
                   key={mode.value}
-                  className={`block border rounded-lg p-3 cursor-pointer transition-colors ${
+                  type="button"
+                  onClick={() => setExportMode(mode.value)}
+                  className={`flex-1 px-3 py-2 rounded-lg border text-xs font-medium transition ${
                     exportMode === mode.value
-                      ? 'border-primary-500 bg-primary-50'
-                      : 'border-gray-200 hover:border-gray-300'
+                      ? 'border-primary-400 bg-primary-50 text-primary-700 ring-1 ring-primary-200'
+                      : 'border-gray-200 text-gray-600 hover:border-gray-300 hover:bg-gray-50'
                   }`}
                 >
-                  <div className="flex items-start gap-3">
-                    <input
-                      type="radio"
-                      name="exportMode"
-                      value={mode.value}
-                      checked={exportMode === mode.value}
-                      onChange={() => setExportMode(mode.value)}
-                      className="w-4 h-4 mt-0.5"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-gray-900">{mode.label}</span>
-                        <span className="text-xs text-gray-500">({mode.desc})</span>
-                      </div>
-                      <div className="mt-1 text-xs font-mono text-gray-500 bg-gray-100 rounded px-2 py-1 overflow-x-auto whitespace-nowrap">
-                        {mode.preview}
-                      </div>
-                    </div>
-                  </div>
-                </label>
+                  <div className="font-semibold">{mode.label}</div>
+                  <div className="text-[10px] mt-0.5 opacity-70">{mode.desc}</div>
+                </button>
               ))}
             </div>
           </div>
 
-          {/* Post Action Section */}
-          <div className="border border-gray-200 rounded-lg p-4 space-y-4">
-            <h3 className="font-semibold text-gray-900">Post-Export Action</h3>
-            <p className="text-xs text-gray-500">After exporting, automatically update the status of exported accounts</p>
-            <select
-              value={postAction}
-              onChange={(e) => setPostAction(e.target.value as PostAction)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-            >
-              <option value="none">None - Export only</option>
-              <option value="mark_sold">Mark as SOLD</option>
-              <option value="mark_check">Mark as CHECK</option>
-              <option value="mark_remove">Mark as REMOVE</option>
-            </select>
+          {/* Post Action */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">After Export</h3>
+            <div className="flex gap-1.5 flex-wrap">
+              {[
+                { value: 'none', label: 'None', color: 'gray' },
+                { value: 'mark_sold', label: 'Mark SOLD', color: 'purple' },
+                { value: 'mark_check', label: 'Mark CHECK', color: 'orange' },
+                { value: 'mark_remove', label: 'Mark REMOVE', color: 'red' },
+              ].map((action) => (
+                <button
+                  key={action.value}
+                  type="button"
+                  onClick={() => setPostAction(action.value as PostAction)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium border transition ${
+                    postAction === action.value
+                      ? action.color === 'gray' ? 'border-gray-400 bg-gray-100 text-gray-800'
+                      : action.color === 'purple' ? 'border-purple-400 bg-purple-50 text-purple-700'
+                      : action.color === 'orange' ? 'border-orange-400 bg-orange-50 text-orange-700'
+                      : 'border-red-400 bg-red-50 text-red-700'
+                      : 'border-gray-200 text-gray-500 hover:bg-gray-50'
+                  }`}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
 
             {postAction === 'mark_sold' && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-gray-200">
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-gray-100">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Customer Name <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                    placeholder="e.g., plati, ebay_buyer"
-                    required
-                  />
+                  <label className="block text-[10px] text-gray-400 mb-0.5">Customer *</label>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      list="customer-list"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500"
+                      placeholder="Customer name"
+                      required
+                    />
+                    <datalist id="customer-list">
+                      {customersData?.map((c: any) => <option key={c.id} value={c.name} />)}
+                    </datalist>
+                  </div>
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Date Sell <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={dateSell}
-                    onChange={(e) => setDateSell(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500 text-sm"
-                    required
-                  />
+                  <label className="block text-[10px] text-gray-400 mb-0.5">Date Sell *</label>
+                  <input type="date" value={dateSell} onChange={(e) => setDateSell(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-gray-200 rounded-lg text-xs focus:ring-2 focus:ring-primary-500" required />
                 </div>
               </div>
             )}
           </div>
 
-          {/* Buttons */}
-          <div className="flex gap-3 pt-4 border-t border-gray-200">
-            <button
-              type="button"
-              onClick={handleClose}
-              className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-md hover:bg-gray-50 transition-colors font-medium"
-            >
+          {/* Filename preview */}
+          <div className="bg-gray-50 rounded-lg px-3 py-2 flex items-center gap-2">
+            <FileText className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+            <span className="text-[11px] text-gray-500 font-mono truncate">
+              {customerName ? `${customerName.replace(/[^a-zA-Z0-9_-]/g, '_')}_` : ''}
+              {new Date().toISOString().slice(0, 10)}_{exportCount}
+              {exportMode === 'for_sale' ? '_forsale' : exportMode === 'full_tab' ? '_tab' : ''}.txt
+            </span>
+          </div>
+
+          {/* Action buttons */}
+          <div className="flex gap-2 pt-2">
+            <button type="button" onClick={handleClose}
+              className="flex-1 px-3 py-2 border border-gray-200 text-gray-600 rounded-lg hover:bg-gray-50 transition text-xs font-medium">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isLoading || matchingCount === 0}
-              className="flex-1 px-4 py-2 bg-primary-600 text-white rounded-md hover:bg-primary-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors font-medium flex items-center justify-center gap-2"
-            >
-              <Download size={18} />
-              {isLoading ? 'Exporting...' : `Export ${exportCount > 0 ? exportCount.toLocaleString() + ' ' : ''}Accounts`}
+            <button type="submit" disabled={isLoading || matchingCount === 0}
+              className="flex-1 px-3 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 transition text-xs font-medium flex items-center justify-center gap-1.5">
+              {isLoading ? (
+                <><Loader className="w-3.5 h-3.5 animate-spin" /> Exporting...</>
+              ) : (
+                <><Download className="w-3.5 h-3.5" /> Export {exportCount > 0 ? `${exportCount.toLocaleString()} ` : ''}Accounts</>
+              )}
             </button>
           </div>
         </form>

@@ -1,16 +1,18 @@
 'use client'
 
-import { LayoutDashboard, Database, Menu, X } from 'lucide-react'
+import { LayoutDashboard, Database, Settings, Menu, X } from 'lucide-react'
+
+type View = 'accounts' | 'dashboard' | 'settings'
 
 interface SidebarProps {
   currentView: string
-  onViewChange: (view: 'accounts' | 'dashboard') => void
+  onViewChange: (view: View) => void
   isOpen: boolean
   onToggle: () => void
 }
 
 export function Sidebar({ currentView, onViewChange, isOpen, onToggle }: SidebarProps) {
-  const handleNav = (view: 'accounts' | 'dashboard') => {
+  const handleNav = (view: View) => {
     onViewChange(view)
     // Auto-close on mobile
     if (window.innerWidth < 768) onToggle()
@@ -67,6 +69,18 @@ export function Sidebar({ currentView, onViewChange, isOpen, onToggle }: Sidebar
           >
             <LayoutDashboard size={20} />
             <span>Dashboard</span>
+          </button>
+
+          <button
+            onClick={() => handleNav('settings')}
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
+              currentView === 'settings'
+                ? 'bg-primary-50 text-primary-700 font-medium'
+                : 'text-gray-700 hover:bg-gray-50'
+            }`}
+          >
+            <Settings size={20} />
+            <span>Settings</span>
           </button>
         </nav>
 

@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { Sidebar } from '@/components/Sidebar'
 import AccountsTable from '@/components/AccountsTable'
 import { Dashboard } from '@/components/Dashboard'
+import { SettingsPage } from '@/components/SettingsPage'
 
-type View = 'accounts' | 'dashboard'
+type View = 'accounts' | 'dashboard' | 'settings'
 
 export default function Home() {
   const [currentView, setCurrentView] = useState<View>('accounts')
@@ -23,6 +24,7 @@ export default function Home() {
       <main className="flex-1 overflow-auto">
         {currentView === 'accounts' && <AccountsTable />}
         {currentView === 'dashboard' && <Dashboard />}
+        {currentView === 'settings' && <SettingsPage />}
       </main>
     </div>
   )
